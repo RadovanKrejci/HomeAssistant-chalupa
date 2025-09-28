@@ -1,0 +1,187 @@
+esphome:
+  name: esp-termostat
+  friendly_name: ESP Termostat
+
+external_components:
+  - source: my_components     # looks for my_components/uart_handler/…
+
+esp8266:
+  board: esp01_1m             # ESP-01: TX=GPIO1, RX=GPIO3
+
+logger:
+  level: DEBUG
+  baud_rate: 0                # free UART0 for our use (no serial logging)
+
+api:
+  encryption:
+    key: "SECRET"
+
+ota:
+  - platform: esphome
+    password: "SECRET"
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Esp-Termostat Fallback Hotspot"
+    password: "SECRET"
+
+captive_portal:
+
+uart:
+  id: uart_bus
+  tx_pin: GPIO1
+  rx_pin: GPIO3
+  baud_rate: 9600             # must match Arduino
+
+# Instantiate the custom UART handler and wire in the entities by id
+uart_handler:
+  uart_id: uart_bus
+  targets:
+    TT1: target_temp1
+    TT2: target_temp2
+    AF:  antifreeze_switch
+  inputs:
+    T1:  temp1
+    T2:  temp2
+    H1:  hum1
+    H2:  hum2
+    WT1: water_temp1
+    WT2: water_temp2
+
+# Tiny helper button that HA will use to send heart beat messages to Arduino. Without heart beat Arduino takes over, i.e. its thermostat switches to AUTO
+# And it uses its own temperature sensors to control heating. With hearbeat (and On / Off switch which is below), HA can act as thermostat. 
+button:
+  - platform: template
+    id: send_ha_heartbeat
+    name: "Send HA Heartbeat"
+    on_press:
+      - lambda: |-
+          std::string msg = "<HB, 1>";
+          id(uart_bus).write_str(msg.c_str());
+
+switch:
+# Tiny helper switch that HA will use to request heating On / Off based on the HA automation. That over rides Arduino thermostat. HA acts as one instead. 
+  - platform: template
+    id: heater_request
+    name: "Heater Request"
+    optimistic: true
+    turn_on_action:
+      - uart.write: !lambda |-
+          std::string msg = "<HR, 1>";       
+          id(uart_bus).write_str(msg.c_str());
+          ESP_LOGI("uart_tx", "TX: %s", msg.c_str());
+          return std::vector<uint8_t>(msg.begin(), msg.end());
+    turn_off_action:
+      - uart.write: !lambda |-
+          std::string msg = "<HR, 0>";       
+          id(uart_bus).write_str(msg.c_str());
+          ESP_LOGI("uart_tx", "TX: %s", msg.c_str());
+          return std::vector<uint8_t>(msg.begin(), msg.end());
+
+# AF (AntiFreeze) as a SWITCH
+  - platform: template
+    id: antifreeze_switch
+    name: "Antifreeze Mode Switch"
+    optimistic: true 
+    turn_on_action:
+      - uart.write: !lambda |-
+          std::string msg = "<AF, 1>";
+          ESP_LOGI("uart_tx", "TX: %s", msg.c_str());
+          return std::vector<uint8_t>(msg.begin(), msg.end());
+    turn_off_action:
+      - uart.write: !lambda |-
+          std::string msg = "<AF, 0>";
+          ESP_LOGI("uart_tx", "TX: %s", msg.c_str());
+          return std::vector<uint8_t>(msg.begin(), msg.end());
+
+
+# === Native ESPHome climate thermostats (circular UI in HA) ===
+climate:
+  - platform: thermostat
+    id: target_temp1
+    name: "Patro"
+    sensor: temp1
+    min_idle_time: 1s
+    min_heating_off_time: 1s
+    min_heating_run_time: 1s
+    heat_action: []        # no-op
+    idle_action: []        # required; no-op
+
+    preset:
+      - name: Home1
+        default_target_temperature_low: 21 °C
+    default_preset: Home1
+
+    on_control:
+      - lambda: |-
+          if (x.get_target_temperature().has_value()) {
+            const float t = *x.get_target_temperature();
+            const int val = (int) lroundf(t * 100.0f);
+            std::string msg = "<TT1, " + std::to_string(val) + ">";
+            id(uart_bus).write_str(msg.c_str());
+            ESP_LOGI("uart_tx", "TX: %s", msg.c_str());
+          }
+
+  - platform: thermostat
+    id: target_temp2
+    name: "Přízemí"
+    sensor: temp2
+    min_idle_time: 1s
+    min_heating_off_time: 1s
+    min_heating_run_time: 1s
+    heat_action: []        # no-op
+    idle_action: []        # required; no-op
+
+    preset:
+      - name: Home2
+        default_target_temperature_low: 6 °C
+    default_preset: Home2
+
+    visual:
+      min_temperature: 5 °C
+      max_temperature: 30 °C
+      temperature_step: 0.1 °C
+    on_control:
+      - lambda: |-
+          if (x.get_target_temperature().has_value()) {
+            const float t = *x.get_target_temperature();
+            const int val = (int) lroundf(t * 100.0f);   // ×100
+            std::string msg = "<TT2, " + std::to_string(val) + ">";
+            id(uart_bus).write_str(msg.c_str());
+            ESP_LOGI("uart_tx", "TX: %s", msg.c_str());
+          }
+
+
+# Read-only values coming from Arduino (T1, T2, H1, H2, WT1, WT2)
+sensor:
+  - platform: template
+    id: temp1
+    name: "Temperature 1"
+    unit_of_measurement: "°C"
+  - platform: template
+    id: temp2
+    name: "Temperature 2"
+    unit_of_measurement: "°C"
+
+  - platform: template
+    id: hum1
+    name: "Humidity 1"
+    unit_of_measurement: "%"
+
+  - platform: template
+    id: hum2
+    name: "Humidity 2"
+    unit_of_measurement: "%"
+
+  - platform: template
+    id: water_temp1
+    name: "Water Temp 1"
+    unit_of_measurement: "°C"
+
+  - platform: template
+    id: water_temp2
+    name: "Water Temp 2"
+    unit_of_measurement: "°C"
+

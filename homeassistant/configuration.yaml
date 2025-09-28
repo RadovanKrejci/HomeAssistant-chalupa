@@ -1,0 +1,41 @@
+
+# Loads default set of integrations. Do not remove.
+default_config:
+
+# Load frontend themes from the themes folder
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+group:
+  radiators:
+    name: Radiator Valves
+    entities:
+      - climate.tze200_lnbfnyxd_ts0601_thermostat
+      - climate.tze200_lnbfnyxd_ts0601_thermostat_2
+      - climate.tze200_lnbfnyxd_ts0601_thermostat_3
+      - climate.tze200_lnbfnyxd_ts0601_thermostat_4
+      
+template:
+  - binary_sensor:
+    - name: "Any valve calling for heat"
+      unique_id: any_valve_calling_for_heat
+      state: >
+          {{ expand('group.radiators')
+          | selectattr('domain','eq','climate')
+          | selectattr('attributes.hvac_action','eq','heating')
+          | list | count > 0 }}
+      attributes:
+        heating_count: >
+            {{ expand('group.radiators')
+               | selectattr('domain','eq','climate')
+               | selectattr('attributes.hvac_action','eq','heating')
+               | list | count }}
+        active_valves: >
+            {{ expand('group.radiators')
+               | selectattr('attributes.hvac_action','eq','heating')
+               | map(attribute='entity_id') | list }}
+
