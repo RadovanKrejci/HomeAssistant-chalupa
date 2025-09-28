@@ -1,0 +1,78 @@
+- id: '1756564570437'
+  alias: Heartbeat sending when Heating is ON
+  description: ''
+  triggers:
+  - trigger: time_pattern
+    seconds: /30
+  conditions:
+  - condition: state
+    entity_id: switch.topeni
+    state: 'on'
+  actions:
+  - action: button.press
+    metadata: {}
+    data: {}
+    target:
+      entity_id: button.esp_termostat_send_ha_heartbeat
+  mode: single
+- id: '1756565283707'
+  alias: Heating on/off based on Thermo Valves
+  description: ''
+  triggers:
+  - trigger: time_pattern
+    seconds: '30'
+  conditions:
+  - condition: state
+    entity_id: switch.topeni
+    state: 'on'
+  actions:
+  - if:
+    - condition: state
+      entity_id: binary_sensor.any_valve_calling_for_heat
+      state: 'on'
+    then:
+    - action: switch.turn_on
+      metadata: {}
+      data: {}
+      target:
+        entity_id: switch.esp_termostat_heater_request
+    else:
+    - action: switch.turn_off
+      metadata: {}
+      data: {}
+      target:
+        entity_id: switch.esp_termostat_heater_request
+  mode: single
+- id: '1756581125851'
+  alias: Open Valves if water is hot
+  description: ''
+  triggers:
+  - trigger: numeric_state
+    entity_id:
+    - sensor.esp_termostat_water_temp_1
+    above: 75
+  conditions: []
+  actions:
+  - action: climate.set_temperature
+    metadata: {}
+    data:
+      temperature: 30
+    target:
+      device_id: 8fb1f545ce2ed5cbaad7f2d48bbdd297
+  - action: climate.set_temperature
+    metadata: {}
+    data:
+      temperature: 30
+    target:
+      device_id: 9d3d0b393d64272a5029f60848e8a3d6
+  - action: notify.persistent_notification
+    metadata: {}
+    data:
+      message: Voda v kamnech přesáhla kritickou hodnotu!
+      title: Horka Kamna
+  - action: notify.mobile_app_radovans_iphone
+    metadata: {}
+    data:
+      title: Horka kamna
+      message: Voda v kamnech přesáhla kritickou teplotu!
+  mode: single
